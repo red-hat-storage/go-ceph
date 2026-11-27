@@ -66,6 +66,8 @@ var (
 	ErrNotExist = getError(-C.ENOENT)
 	// ErrNotImplemented indicates a function is not implemented in by librbd.
 	ErrNotImplemented = getError(-C.ENOSYS)
+	// ErrBusy indicates that the resource is busy
+	ErrBusy = getError(-C.EBUSY)
 
 	// Private errors:
 
