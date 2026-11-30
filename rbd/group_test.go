@@ -29,7 +29,7 @@ func TestGroupCreateRemove(t *testing.T) {
 	assert.NoError(t, err)
 
 	err = GroupRemove(ioctx, "group2")
-	if util.CurrentCephVersionString() != "wip-rbd-cgsm-base" {
+	if util.CurrentCephVersionString() != "wip-rbd-cgsm-base-without-dynamic-groups" {
 		assert.NoError(t, err)
 	} else {
 		assert.Error(t, err)
