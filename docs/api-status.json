@@ -706,17 +706,23 @@
         "comment": "SubVolumeGroupInfo returns information about the specified subvolume group.\n\nSimilar To:\n\n\tceph fs subvolumegroup info <volume> <group_name>\n",
         "added_in_version": "v0.40.0",
         "became_stable_version": "v0.42.0"
-      }
-    ],
-    "deprecated_api": [],
-    "preview_api": [
+      },
       {
         "name": "FSAdmin.PinSubVolumeInGroup",
         "comment": "PinSubVolumeInGroup pins a subvolume in a volume and optional subvolume group\nto ranks according to policies. A valid pin setting value depends on the type\nof pin as described in the docs from\nhttps://docs.ceph.com/en/latest/cephfs/multimds/#cephfs-pinning and\nhttps://docs.ceph.com/en/latest/cephfs/multimds/#setting-subtree-partitioning-policies\n\nSimilar To:\n\n\tceph fs subvolume pin <vol_name> <sub_name> <pin_type> <pin_setting> [--group_name=<group>]\n",
         "added_in_version": "v0.41.0",
-        "expected_stable_version": "v0.43.0"
+        "became_stable_version": "v0.43.0"
       }
-    ]
+    ],
+    "deprecated_api": [
+      {
+        "name": "FSAdmin.PinSubVolume",
+        "comment": "PinSubVolume pins subvolume to ranks according to policies. A valid pin\nsetting value depends on the type of pin as described in the docs from\nhttps://docs.ceph.com/en/latest/cephfs/multimds/#cephfs-pinning and\nhttps://docs.ceph.com/en/latest/cephfs/multimds/#setting-subtree-partitioning-policies\n\nSimilar To:\n\n\tceph fs subvolume pin <vol_name> <sub_name> <pin_type> <pin_setting>\n\nDeprecated: Use PinSubVolumeInGroup instead.\n",
+        "deprecated_in_version": "v0.43.0",
+        "expected_remove_version": ""
+      }
+    ],
+    "preview_api": []
   },
   "rados": {
     "stable_api": [
@@ -2115,20 +2121,20 @@
       {
         "name": "Image.GetBlockNamePrefix",
         "comment": "GetBlockNamePrefix returns the prefix of the names of the RADOS objects\nthat hold the image's data. Unlike the Block_name_prefix field of the\nImageInfo returned by Stat, the value is not truncated.\n\nImplements:\n\n\tint rbd_get_block_name_prefix(rbd_image_t image, char *prefix,\n\t                              size_t prefix_len);\n",
-        "added_in_version": "$NEXT_RELEASE",
-        "expected_stable_version": "$NEXT_RELEASE_STABLE"
+        "added_in_version": "v0.43.0",
+        "expected_stable_version": "v0.45.0"
       },
       {
         "name": "Image.GetFlags",
         "comment": "GetFlags returns the status flags bitmask for the image HEAD or currently\nselected snapshot. It can be called on a read-only image handle.\nThe returned mask preserves all flag bits reported by librbd.\nUse GetFeatures to determine which image features are enabled.\n\nImplements:\n\n\tint rbd_get_flags(rbd_image_t image, uint64_t *flags);\n",
-        "added_in_version": "$NEXT_RELEASE",
-        "expected_stable_version": "$NEXT_RELEASE_STABLE"
+        "added_in_version": "v0.43.0",
+        "expected_stable_version": "v0.45.0"
       },
       {
         "name": "Image.RebuildObjectMapWithProgress",
         "comment": "RebuildObjectMapWithProgress rebuilds the object map for the image HEAD or\ncurrently selected snapshot, reporting progress via the supplied callback.\nThe image must have the object-map feature enabled, and the image handle\nmust not have been explicitly opened read-only.\nA negative callback return value requests that a locally executing rebuild\nabort; in-flight work may finish before the operation returns.\nIf the rebuild is forwarded to a remote exclusive-lock owner, callback\ncancellation cannot be propagated to that client.\n\nImplements:\n\n\tint rbd_rebuild_object_map(rbd_image_t image,\n\t                           librbd_progress_fn_t cb, void *cbdata);\n",
-        "added_in_version": "$NEXT_RELEASE",
-        "expected_stable_version": "$NEXT_RELEASE_STABLE"
+        "added_in_version": "v0.43.0",
+        "expected_stable_version": "v0.45.0"
       }
     ]
   },
@@ -2239,22 +2245,16 @@
   "rgw/admin": {
     "preview_api": [
       {
-        "name": "API.SetAccountQuota",
-        "comment": "SetAccountQuota sets the account-level or default-bucket quota for an RGW\naccount. The resulting quota can be read back with GetAccount, which populates\nAccount.Quota and Account.BucketQuota.\nThe underlying admin op requires Ceph v20.2.2 or later, or main; it is not\navailable in Squid, nor in Tentacle before v20.2.2.\nhttps://docs.ceph.com/en/latest/radosgw/adminops/#set-account-quota\n",
-        "added_in_version": "v0.41.0",
-        "expected_stable_version": "v0.43.0"
-      },
-      {
         "name": "StatusError.Error",
         "comment": "Error implements the error interface.\n",
-        "added_in_version": "$NEXT_RELEASE",
-        "expected_stable_version": "$NEXT_RELEASE_STABLE"
+        "added_in_version": "v0.43.0",
+        "expected_stable_version": "v0.45.0"
       },
       {
         "name": "StatusError.Is",
         "comment": "Is reports whether the error matches one of the exported error reasons\n(e.g. ErrNoSuchUser).\n",
-        "added_in_version": "$NEXT_RELEASE",
-        "expected_stable_version": "$NEXT_RELEASE_STABLE"
+        "added_in_version": "v0.43.0",
+        "expected_stable_version": "v0.45.0"
       }
     ],
     "stable_api": [
@@ -2448,6 +2448,12 @@
         "comment": "GetIndividualBucketRateLimit returns rate-limits of a specific bucket.\nhttps://docs.ceph.com/en/latest/radosgw/adminops/#get-bucket-rate-limit\n",
         "added_in_version": "v0.40.0",
         "became_stable_version": "v0.42.0"
+      },
+      {
+        "name": "API.SetAccountQuota",
+        "comment": "SetAccountQuota sets the account-level or default-bucket quota for an RGW\naccount. The resulting quota can be read back with GetAccount, which populates\nAccount.Quota and Account.BucketQuota.\nThe underlying admin op requires Ceph v20.2.2 or later, or main; it is not\navailable in Squid, nor in Tentacle before v20.2.2.\nhttps://docs.ceph.com/en/latest/radosgw/adminops/#set-account-quota\n",
+        "added_in_version": "v0.41.0",
+        "became_stable_version": "v0.43.0"
       }
     ]
   },
