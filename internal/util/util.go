@@ -51,8 +51,8 @@ func CurrentCephVersionString() string {
 		Main:
 		return vname
 	}
-	if os.Getenv("CEPH_VERSION") == "wip-rbd-cgsm-base-without-dynamic-groups" {
-		return "wip-rbd-cgsm-base-without-dynamic-groups"
+	if os.Getenv("CEPH_VERSION") == "wip-rbd-cgsm-base" {
+		return "wip-rbd-cgsm-base"
 	}
 	return ""
 }

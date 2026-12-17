@@ -97,9 +97,6 @@ func TestGroupMirroring(t *testing.T) {
 	// verify mirror group status on primary
 	for i := 0; i < waitCounter; i++ {
 		resp, _ := GetGlobalMirrorGroupStatus(ioctx, groupName)
-		if resp.SiteStatusesCount > 0 {
-			break
-		}
 		localStatus, _ := resp.LocalStatus()
 		if localStatus.State.String() == "stopped" {
 			break
@@ -113,9 +110,6 @@ func TestGroupMirroring(t *testing.T) {
 	// verify mirror group status on secondary
 	for i := 0; i < waitCounter; i++ {
 		resp, _ := GetGlobalMirrorGroupStatus(ioctx2, groupName)
-		if resp.SiteStatusesCount > 0 {
-			break
-		}
 		localStatus, _ := resp.LocalStatus()
 		if localStatus.State.String() == "replaying" {
 			break
@@ -125,6 +119,9 @@ func TestGroupMirroring(t *testing.T) {
 		}
 		time.Sleep(2 * time.Second)
 	}
+
+	// Wait for sometime for sync to happen before moving to tests
+	time.Sleep(30 * time.Second)
 
 	t.Run("Relocate", func(t *testing.T) {
 		// demote primary and promote secondary mirror group
@@ -190,47 +187,172 @@ func TestGroupMirroring(t *testing.T) {
 			}
 			time.Sleep(2 * time.Second)
 		}
+
+		// verify mirror group status on primary
+		for i := 0; i < waitCounter; i++ {
+			resp, _ := GetGlobalMirrorGroupStatus(ioctx2, groupName)
+			localStatus, _ := resp.LocalStatus()
+			if localStatus.State.String() == "stopped" {
+				break
+			}
+			if i == waitCounter-1 {
+				assert.Fail(t, "group status not primary")
+			}
+			time.Sleep(2 * time.Second)
+		}
+
+		// verify mirror group status on secondary
+		for i := 0; i < waitCounter; i++ {
+			resp, _ := GetGlobalMirrorGroupStatus(ioctx, groupName)
+			localStatus, _ := resp.LocalStatus()
+			if localStatus.State.String() == "replaying" {
+				break
+			}
+			if i == waitCounter-1 {
+				assert.Fail(t, "group status not secondary")
+			}
+			time.Sleep(2 * time.Second)
+		}
+
+		// Wait for sometime for sync to happen before moving to tests
+		time.Sleep(10 * time.Second)
 	})
 
 	t.Run("GroupImagesAddAndRemoval", func(t *testing.T) {
 		// create another image
-		name := GetUUID()
+		name1 := GetUUID()
 		options := NewRbdImageOptions()
 		assert.NoError(t,
 			options.SetUint64(ImageOptionOrder, uint64(testImageOrder)))
-		err = CreateImage(ioctx2, name, testImageSize, options)
+		err = CreateImage(ioctx2, name1, testImageSize, options)
 		require.NoError(t, err)
 
-		// adding image to mirror enabled group should pass
-		err = GroupImageAdd(ioctx2, groupName, ioctx2, name)
+		// adding image to mirror enabled group, requires enabling mirroring on image first
+		img1, err := OpenImage(ioctx2, name1, NoSnapshot)
 		assert.NoError(t, err)
+		defer func() {
+			assert.NoError(t, img1.Close())
+		}()
+
+		err = img1.MirrorEnable(ImageMirrorModeSnapshot)
+		assert.NoError(t, err)
+		// wait for mirroring to be enabled
+		for i := 0; i < waitCounter; i++ {
+			resp, _ := img1.GetMirrorImageInfo()
+			if resp.State.String() == "enabled" {
+				break
+			}
+			if i == waitCounter-1 {
+				assert.Fail(t, "mirror not enabled")
+			}
+			time.Sleep(2 * time.Second)
+		}
+		err = GroupImageAdd(ioctx2, groupName, ioctx2, name1)
+		assert.NoError(t, err)
+
+		// Wait for membership change to sync to secondary
+		for i := 0; i < waitCounter; i++ {
+			resp, _ := GetGlobalMirrorGroupStatus(ioctx, groupName)
+			localStatus, _ := resp.LocalStatus()
+			if localStatus.MirrorImageCount == 2 {
+				break
+			}
+			if i == waitCounter-1 {
+				assert.Fail(t, "new image not synced")
+			}
+			time.Sleep(2 * time.Second)
+		}
+
+		// removing image from mirror enabled group should pass
+		err = GroupImageRemove(ioctx2, groupName, ioctx2, name1)
+		assert.NoError(t, err)
+
+		// image removed from group should still have mirroring enabled
+		resp, err := img1.GetMirrorImageInfo()
+		assert.Equal(t, "enabled", resp.State.String())
+
+		// Wait for membership change to sync to secondary
+		for i := 0; i < waitCounter; i++ {
+			resp, _ := GetGlobalMirrorGroupStatus(ioctx, groupName)
+			localStatus, _ := resp.LocalStatus()
+			if localStatus.MirrorImageCount == 1 {
+				break
+			}
+			if i == waitCounter-1 {
+				assert.Fail(t, "removed image not synced")
+			}
+			time.Sleep(2 * time.Second)
+		}
+
+		// disable mirroring on removed image
+		err = img1.MirrorDisable(false)
+		// if disable fails, verify the error is expected and wait for mirroring to be disabled
+		if err != nil && assert.ErrorIs(t, err, ErrBusy) {
+			for i := 0; i < waitCounter; i++ {
+				err = img1.MirrorDisable(false)
+				if err == nil {
+					break
+				}
+				if i == waitCounter-1 {
+					assert.Fail(t, "mirror not disabled")
+				}
+				time.Sleep(2 * time.Second)
+			}
+		}
+
+		// wait for mirroring to be disabled
+		for i := 0; i < waitCounter; i++ {
+			resp, _ := img1.GetMirrorImageInfo()
+			if resp.State.String() == "disabled" {
+				break
+			}
+			if i == waitCounter-1 {
+				assert.Fail(t, "mirror not disabled")
+			}
+			time.Sleep(2 * time.Second)
+		}
 
 		// disable mirroring
 		err = MirrorGroupDisable(ioctx2, groupName, false)
 		assert.NoError(t, err)
+		// wait for mirroring to be disabled
+		for i := 0; i < waitCounter; i++ {
+			resp, _ := GetMirrorGroupInfo(ioctx2, groupName)
+			if resp.State.String() == "disabled" {
+				break
+			}
+			if i == waitCounter-1 {
+				assert.Fail(t, "mirror not disabled")
+			}
+			time.Sleep(2 * time.Second)
+		}
 
-		// adding image to mirror disabled group should pass
-		err = GroupImageAdd(ioctx2, groupName, ioctx2, name)
+		// disable mirroring on group should disable mirroing on the image part of group
+		img, err := OpenImage(ioctx2, name, NoSnapshot)
 		assert.NoError(t, err)
+		defer func() {
+			assert.NoError(t, img.Close())
+		}()
+		resp, err = img.GetMirrorImageInfo()
+		assert.Equal(t, "disabled", resp.State.String())
 
 		// enable mirroring
 		err = MirrorGroupEnable(ioctx2, groupName, ImageMirrorModeSnapshot)
 		assert.NoError(t, err)
+		// wait for mirroring to be enabled
+		for i := 0; i < waitCounter; i++ {
+			resp, _ := GetMirrorGroupInfo(ioctx2, groupName)
+			if resp.State.String() == "enabled" {
+				break
+			}
+			if i == waitCounter-1 {
+				assert.Fail(t, "mirror not enabled")
+			}
+			time.Sleep(2 * time.Second)
+		}
 
-		// removing image from mirror enabled group should fail
-		err = GroupImageRemove(ioctx2, groupName, ioctx2, name)
-		assert.Error(t, err)
-
-		// disable mirroring
-		err = MirrorGroupDisable(ioctx2, groupName, false)
-		assert.NoError(t, err)
-
-		// removing image from mirror disabled group should pass
-		err = GroupImageRemove(ioctx2, groupName, ioctx2, name)
-		assert.NoError(t, err)
-
-		// enable mirroring
-		err = MirrorGroupEnable(ioctx2, groupName, ImageMirrorModeSnapshot)
-		assert.NoError(t, err)
+		// enabling mirroring on group should enable mirroring on the image part of group
+		resp, err = img.GetMirrorImageInfo()
+		assert.Equal(t, "enabled", resp.State.String())
 	})
 }
